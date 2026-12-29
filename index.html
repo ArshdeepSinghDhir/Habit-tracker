@@ -2,12 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#1f7a5a">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Daily habit tracker</title>
 <meta name="claude:search" content="A daily habit tracker and checklist. Tick off tasks each day, add your own, and see completion scores, streaks and weekly or monthly history. Clean, minimal design with light and dark themes.">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
 /* layout: one column, today first, then streaks, then history */
 :root{--bg:#f4f6f5;--card:#fff;--ink:#17211e;--muted:#5d6a65;--line:#dfe5e2;--accent:#1f7a5a;--on:#fff;--soft:#e3efe9;color-scheme:light}
@@ -24,6 +26,12 @@ section{background:var(--card);border:1px solid var(--line);border-radius:14px;p
 h1{font-size:24px;font-weight:800;text-wrap:balance}
 h2{font-size:15px;font-weight:800}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+[hidden]{display:none!important}
+body{padding:calc(24px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom))}
+#tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#tabbar button{flex:1;min-height:60px;font-weight:600;color:var(--muted)}
+#tabbar button[aria-current="page"]{color:var(--accent);font-weight:800}
+.backup{display:flex;flex-direction:column;gap:12px}
 </style>
 </head>
 <body>
@@ -34,7 +42,7 @@ header p{color:var(--muted)}
 .nav{display:flex;gap:4px}
 .nav button,.btn{border:1px solid var(--line);background:var(--card);border-radius:9px;min-width:40px;min-height:40px;padding:0 12px;font-weight:600}
 </style>
-<header>
+<header data-tab="today">
   <div><h1 id="title">Today</h1><p id="date"></p></div>
   <div class="nav">
     <button id="prev" aria-label="Previous day">‹</button>
@@ -67,7 +75,7 @@ header p{color:var(--muted)}
 #edit{color:var(--accent);font-weight:600;min-height:36px}
 </style>
 <p id="status" role="status">Loading your tracker…</p>
-<section aria-label="Tasks for the day">
+<section data-tab="today" aria-label="Tasks for the day">
   <div class="score"><b id="count">0 / 0</b><span id="pct"></span></div>
   <div id="bar" aria-hidden="true"></div>
   <ul id="list"></ul>
@@ -82,7 +90,7 @@ header p{color:var(--muted)}
 .stats b{display:block;font-size:22px;font-weight:800}
 .stats span{color:var(--muted);font-size:13px}
 </style>
-<section class="stats" aria-label="Streaks and averages">
+<section data-tab="progress" class="stats" aria-label="Streaks and averages">
   <div><b id="cur">0 days</b><span>Current streak (all tasks done)</span></div>
   <div><b id="best">0 days</b><span>Best streak</span></div>
   <div><b id="wk">0%</b><span>This week</span></div>
@@ -111,7 +119,7 @@ header p{color:var(--muted)}
 .day.sel{outline:2px solid var(--ink)}
 .hint{color:var(--muted);font-size:12px;margin-top:10px}
 </style>
-<section aria-label="History">
+<section data-tab="progress" aria-label="History">
   <div class="head">
     <h2>History</h2>
     <div class="tabs"><button id="tw" aria-pressed="true">Week</button><button id="tm" aria-pressed="false">Month</button></div>
@@ -122,17 +130,17 @@ header p{color:var(--muted)}
   <div id="hist"></div>
   <p class="hint">Tap a date to view or fill in that day.</p>
 </section>
-<section aria-label="Backup">
+<section class="backup" data-tab="more" aria-label="Backup">
   <h2>Backup</h2>
-  <p class="hint">Your ticks are stored only on this device. Save a backup now and then. Restoring replaces what is here.</p>
-  <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-    <button class="btn" id="save">Save backup</button>
-    <button class="btn" id="load">Restore backup</button>
-    <input type="file" id="file" accept=".json,application/json" hidden>
-  </div>
-  <p class="hint" id="bmsg" role="status"></p>
+  <p>Your data stays on this device. Save a backup now and then.</p>
+  <button class="btn" id="export">Save backup</button>
+  <label for="import">Restore from a backup</label>
+  <input type="file" id="import" accept=".json,application/json">
 </section>
 </main>
+<nav id="tabbar">
+  <button data-go="today">Today</button><button data-go="progress">Progress</button><button data-go="more">Backup</button>
+</nav>
 <script>
 (function(){
 const $=id=>document.getElementById(id);
@@ -341,29 +349,42 @@ async function connect(){
   },()=>{clearTimeout(timer);status('Could not load your saved data. Reload the page to try again.')});
 }
 
-$('save').onclick=()=>{
-  const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify({meta,months})],{type:'application/json'})),download:'habit-backup-'+today+'.json'});
-  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-};
-$('load').onclick=()=>$('file').click();
-$('file').onchange=async()=>{
-  try{
-    const d=JSON.parse(await $('file').files[0].text());
-    if(!Array.isArray(d.meta.list)||typeof d.months!=='object')throw 0;
-    meta=d.meta;months=d.months;
-    store.save('tasks',meta);for(const m in months)store.save('m-'+m,{days:months[m]});
-    $('bmsg').textContent='Backup restored.';render();
-  }catch(e){$('bmsg').textContent='That file is not a tracker backup. Choose a habit-backup file.'}
-  $('file').value='';
-};
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
-
 const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({sel,view,anchor,editing,draft:$('new').value,day:today}));
 function restore(s){if(s&&s.day===today){sel=s.sel;view=s.view;anchor=s.anchor;editing=s.editing;$('new').value=s.draft}render();connect().catch(()=>status('Could not load your saved data. Reload the page to try again.'))}
 hot&&hot.ready?hot.ready(restore):restore((hot&&hot.data)||null);
 })();
+</script>
+<script>
+const P='habit-tracker:';
+function go(tab){
+  document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==tab);
+  document.querySelectorAll('[data-go]').forEach(b=>b.dataset.go===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  scrollTo(0,0);
+}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+document.getElementById('hist').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)setTimeout(()=>go('today'))},true);
+document.getElementById('export').onclick=()=>{
+  const out={};
+  Object.keys(localStorage).filter(k=>k.startsWith(P)).forEach(k=>out[k]=localStorage.getItem(k));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));
+  a.download='habit-backup.json';a.click();
+};
+document.getElementById('import').onchange=async e=>{
+  try{
+    const data=JSON.parse(await e.target.files[0].text());
+    const keys=Object.keys(data).filter(k=>k.startsWith(P));
+    if(!keys.length)throw 0;
+    keys.forEach(k=>JSON.parse(data[k]));
+    if(!confirm('Replace the data on this device with this backup?'))return;
+    Object.keys(localStorage).filter(k=>k.startsWith(P)).forEach(k=>localStorage.removeItem(k));
+    keys.forEach(k=>localStorage.setItem(k,data[k]));
+    location.reload();
+  }catch(err){alert('That file is not a valid backup.')}
+};
+go('today');
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
