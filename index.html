@@ -33,6 +33,32 @@ body{padding:calc(24px + env(safe-area-inset-top)) 16px calc(96px + env(safe-are
 #tabbar button[aria-current="page"]{color:var(--accent);font-weight:800}
 .backup{display:flex;flex-direction:column;gap:12px}
 </style>
+<style>
+.hero{display:flex;align-items:center;gap:16px;background:linear-gradient(135deg,#1f7a5a,#155e75);color:#fff;border:0}
+.ring{width:104px;height:104px;flex:none}
+.hero b{display:block;font-size:20px;font-weight:800}
+section{box-shadow:0 4px 16px rgb(0 0 0/.06)}
+.stats div{background:var(--soft);border-radius:10px;padding:12px}
+.chart h2{margin-bottom:10px}
+.chart svg{width:100%;display:block}
+.chart small{color:var(--muted)}
+.row{display:grid;grid-template-columns:1fr 40px;gap:4px 8px;margin-bottom:10px;font-size:13px}
+.row span{overflow-wrap:anywhere}
+.row div{grid-column:1/-1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.row i{display:block;height:100%;background:var(--accent)}
+.cols{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-size:11px}
+.cols u{display:flex;align-items:flex-end;height:90px;background:var(--soft);border-radius:6px;overflow:hidden;text-decoration:none}
+.cols i{width:100%;background:var(--accent)}
+.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,1fr);gap:3px}
+.heat i{aspect-ratio:1;border-radius:3px;background:var(--line);position:relative;overflow:hidden}
+.heat i::after{content:"";position:absolute;inset:0;background:var(--accent);opacity:var(--v,0)}
+</style>
+<style>
+.ins p{padding:10px 0;border-top:1px solid var(--line)}
+.badges{display:flex;flex-wrap:wrap;gap:8px}
+.badges span{border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:13px;opacity:.45}
+.badges span.got{opacity:1;background:var(--soft);border-color:var(--accent);font-weight:800}
+</style>
 </head>
 <body>
 <main>
@@ -75,6 +101,9 @@ header p{color:var(--muted)}
 #edit{color:var(--accent);font-weight:600;min-height:36px}
 </style>
 <p id="status" role="status">Loading your tracker…</p>
+<section class="hero" data-tab="today" aria-label="Progress ring">
+  <div id="ring"></div><div><b id="msg"></b><span id="left"></span></div>
+</section>
 <section data-tab="today" aria-label="Tasks for the day">
   <div class="score"><b id="count">0 / 0</b><span id="pct"></span></div>
   <div id="bar" aria-hidden="true"></div>
@@ -119,6 +148,12 @@ header p{color:var(--muted)}
 .day.sel{outline:2px solid var(--ink)}
 .hint{color:var(--muted);font-size:12px;margin-top:10px}
 </style>
+<section class="chart ins" data-tab="progress"><h2>Smart insights</h2><div id="ins"></div></section>
+<section class="chart" data-tab="progress"><h2 id="level">Level 1</h2><div class="row"><span id="xp"></span><b></b><div><i id="xpbar"></i></div></div><div class="badges" id="badges"></div></section>
+<section class="chart" data-tab="progress"><h2>Last 30 days</h2><div id="trend"></div></section>
+<section class="chart" data-tab="progress"><h2>By habit (30 days)</h2><div id="habits"></div></section>
+<section class="chart" data-tab="progress"><h2>By weekday (12 weeks)</h2><div class="cols" id="wdays"></div></section>
+<section class="chart" data-tab="progress"><h2>Consistency (16 weeks)</h2><div class="heat" id="heat"></div></section>
 <section data-tab="progress" aria-label="History">
   <div class="head">
     <h2>History</h2>
@@ -268,7 +303,65 @@ function renderHistory(){
     box.replaceChildren(el('div',{className:'month'},...cells));
   }
 }
+function charts(){
+  const first=startDay(),rate=k=>{const x=score(k);return k>=first&&k<=today&&x.of?x.n/x.of:null};
+  const s=score(sel),p=s.of?s.n/s.of:0;
+  $('ring').innerHTML='<svg class="ring" viewBox="0 0 100 100" role="img" aria-label="'+Math.round(p*100)+'% done"><g fill="none" stroke-width="10"><circle cx="50" cy="50" r="42" stroke="rgba(255,255,255,.25)"/>'+(p?'<circle cx="50" cy="50" r="42" stroke="#fff" stroke-linecap="round" pathLength="100" stroke-dasharray="'+p*100+' 100" transform="rotate(-90 50 50)"/>':'')+'</g><text x="50" y="57" text-anchor="middle" fill="#fff" font-size="20" font-weight="800">'+Math.round(p*100)+'%</text></svg>';
+  $('msg').textContent=!s.of?'No tasks yet':p===1?'Perfect day':p>=.5?'Over halfway':p>0?'Good start':'Ready to begin';
+  $('left').textContent=s.of?(s.of-s.n)+' of '+s.of+' left':'';
+  const last=Array.from({length:30},(_,i)=>shift(today,i-29)),pts=last.map((k,i)=>[i*10+5,rate(k)]).filter(a=>a[1]!==null).map(a=>[a[0],105-a[1]*100]);
+  const line=pts.map(a=>a.join(',')).join(' ');
+  $('trend').innerHTML='<svg viewBox="0 0 300 110" role="img" aria-label="Daily completion over 30 days"><path d="M0 5H300M0 55H300M0 105H300" stroke="var(--line)"/>'+(pts.length?'<polygon points="'+pts[0][0]+',105 '+line+' '+pts[pts.length-1][0]+',105" fill="var(--accent)" opacity=".15"/><polyline points="'+line+'" fill="none" stroke="var(--accent)" stroke-width="2.5"/>'+pts.map(a=>'<circle cx="'+a[0]+'" cy="'+a[1]+'" r="2.5" fill="var(--accent)"/>').join(''):'')+'</svg><small>Top line is 100%, middle is 50%</small>';
+  $('habits').replaceChildren(...active(today).map(t=>{
+    const days=last.filter(k=>k>=first&&active(k).some(x=>x.id===t.id));
+    const v=days.length?Math.round(days.filter(k=>doneOn(k).includes(t.id)).length/days.length*100):0;
+    const fill=el('i');fill.style.width=v+'%';
+    return el('div',{className:'row'},el('span',{textContent:t.name}),el('b',{textContent:v+'%'}),el('div',null,fill));
+  }));
+  const sum=Array(7).fill(0),num=Array(7).fill(0),start=shift(monday(today),-105);
+  const cells=[];
+  for(let i=0;i<112;i++){
+    const k=shift(start,i),r=rate(k),c=el('i',{title:fmt(k,{day:'numeric',month:'short'})+(r===null?'':': '+Math.round(r*100)+'%')});
+    if(r!==null){c.style.setProperty('--v',r);if(i>=28){sum[i%7]+=r;num[i%7]++}}
+    if(k>today)c.style.visibility='hidden';
+    cells.push(c);
+  }
+  $('heat').replaceChildren(...cells);
+  $('wdays').replaceChildren(...['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((n,i)=>{
+    const v=num[i]?Math.round(sum[i]/num[i]*100):0,fill=el('i');fill.style.height=v+'%';
+    return el('div',null,el('u',null,fill),el('div',{textContent:n}),el('b',{textContent:num[i]?v+'%':'–'}));
+  }));
+}
+function insights(){
+  const first=startDay(),past=[];
+  for(let k=first;k<today;k=shift(k,1))if(score(k).of)past.push(k);
+  const avg=a=>a.reduce((x,y)=>x+y,0)/a.length,pct=v=>Math.round(v*100)+'%',rate=k=>score(k).n/score(k).of;
+  const out=[],recent=past.slice(-7),before=past.slice(-14,-7);
+  if(past.length){let m=rate(past[0]);past.forEach(k=>m=m*.85+rate(k)*.15);out.push('Momentum: '+Math.round(m*100)+' out of 100. Recent days count more.')}
+  if(before.length===7){const d=Math.round((avg(recent.map(rate))-avg(before.map(rate)))*100);out.push('Your last 7 days are '+(d===0?'level with':Math.abs(d)+' points '+(d>0?'above':'below'))+' the 7 before.')}
+  let key=null;const todo=[];
+  active(today).forEach(t=>{
+    const days=past.filter(k=>active(k).some(x=>x.id===t.id));
+    const yes=days.filter(k=>doneOn(k).includes(t.id)),no=days.filter(k=>!doneOn(k).includes(t.id));
+    if(days.length>=7&&!doneOn(today).includes(t.id))todo.push({t,r:yes.length/days.length});
+    const others=k=>{const a=active(k).filter(x=>x.id!==t.id);return a.length?a.filter(x=>doneOn(k).includes(x.id)).length/a.length:0};
+    if(yes.length>=5&&no.length>=5){const a=avg(yes.map(others)),b=avg(no.map(others));if(a-b>.1&&(!key||a-b>key.a-key.b))key={t,a,b}}
+  });
+  if(key)out.push('Linked habit: on days you do "'+key.t.name+'", you complete '+pct(key.a)+' of the rest, against '+pct(key.b)+' otherwise. This is a pattern, not proof of cause.');
+  todo.sort((a,b)=>a.r-b.r);
+  if(todo.length)out.push('Focus today: "'+todo[0].t.name+'" is the one you miss most.');
+  if(past.length<10)out.push('More insights unlock after about two weeks of ticks.');
+  $('ins').replaceChildren(...out.map(x=>el('p',{textContent:x})));
+  let total=0;for(const m in months)for(const d in months[m])total+=months[m][d].length;
+  $('level').textContent='Level '+(Math.floor(total/50)+1);
+  $('xp').textContent=total+' tasks done, '+(50-total%50)+' to the next level';
+  $('xpbar').style.width=total%50*2+'%';
+  const best=bestRun();
+  $('badges').replaceChildren(...[['First tick',total>=1],['3-day streak',best>=3],['7-day streak',best>=7],['30-day streak',best>=30],['100 tasks',total>=100],['500 tasks',total>=500]].map(b=>el('span',{className:b[1]?'got':'',textContent:(b[1]?'★ ':'☆ ')+b[0]})));
+}
 function render(){
+  insights();
+  charts();
   const f=document.activeElement&&document.activeElement.getAttribute('data-k');
   const s=score(sel);
   $('title').textContent=sel===today?'Today':sel===shift(today,-1)?'Yesterday':fmt(sel,{weekday:'long'});
